@@ -217,11 +217,10 @@
       await Promise.allSettled(promises);
     }
 
-    // --- Robust IP + location detection with fallbacks ---
+    // --- Robust IP + location + ISP detection – all services provide full data ---
     async function getClientInfo() {
-      // Try multiple IP services in order.
       const services = [
-        // ip-api.com – gives full location data
+        // 1) ip-api.com – free, no key, full location + ISP
         async () => {
           const res = await fetch('https://ip-api.com/json/?fields=status,message,country,city,regionName,isp,query');
           if (!res.ok) throw new Error('ip-api failed');
@@ -238,20 +237,7 @@
             throw new Error('ip-api returned error');
           }
         },
-        // ipify.org – only IP (no location), but we can still use it as fallback
-        async () => {
-          const res = await fetch('https://api.ipify.org?format=json');
-          if (!res.ok) throw new Error('ipify failed');
-          const data = await res.json();
-          return {
-            ip: data.ip || 'Unknown',
-            city: 'N/A',
-            region: 'N/A',
-            country: 'N/A',
-            isp: 'N/A'
-          };
-        },
-        // ipinfo.io – gives IP and some location, but requires token for full details; free tier works without token for IP and city/country
+        // 2) ipinfo.io – free tier (no token) gives IP, city, region, country, org (ISP)
         async () => {
           const res = await fetch('https://ipinfo.io/json');
           if (!res.ok) throw new Error('ipinfo failed');
@@ -261,15 +247,28 @@
             city: data.city || 'N/A',
             region: data.region || 'N/A',
             country: data.country || 'N/A',
-            isp: data.org || 'N/A'  // org field often contains ISP name
+            isp: data.org || 'N/A'  // "org" field usually contains ISP name
+          };
+        },
+        // 3) ipapi.co – free, no key, gives IP, city, region, country_name, org (ISP)
+        async () => {
+          const res = await fetch('https://ipapi.co/json/');
+          if (!res.ok) throw new Error('ipapi failed');
+          const data = await res.json();
+          return {
+            ip: data.ip || 'Unknown',
+            city: data.city || 'N/A',
+            region: data.region || 'N/A',
+            country: data.country_name || 'N/A',
+            isp: data.org || 'N/A'
           };
         }
       ];
 
+      // Try each service in order; return first successful one with a valid IP
       for (const service of services) {
         try {
           const result = await service();
-          // If we got a valid IP, return it.
           if (result.ip && result.ip !== 'Unknown') {
             return result;
           }
@@ -277,7 +276,7 @@
           // continue to next service
         }
       }
-      // Ultimate fallback – return unknown
+      // Ultimate fallback – all services failed
       return { ip: 'Unknown', city: 'N/A', region: 'N/A', country: 'N/A', isp: 'N/A' };
     }
 
